@@ -199,6 +199,7 @@ class _ModernApp:
         ctk.CTkEntry(row, textvariable=self.input_path, placeholder_text="Select an .mp4 / .mkv file...").pack(
             side="left", fill="x", expand=True, padx=(0, 8)
         )
+        ctk.CTkButton(row, text="Clear", width=65, fg_color="#555555", command=self._clear_input).pack(side="right", padx=(6, 0))
         ctk.CTkButton(row, text="Browse File", width=105, command=self._browse_input).pack(side="right")
 
         ctk.CTkLabel(card, text="Output Folder", font=("Segoe UI", 13, "bold")).pack(
@@ -461,6 +462,11 @@ class _ModernApp:
         )
         if path:
             self.input_path.set(path)
+
+    def _clear_input(self) -> None:
+        self.input_path.set("")
+        self.progress.set(0)
+        self.status_label.configure(text="Ready to convert.")
 
     def _browse_output(self) -> None:
         path = filedialog.askdirectory()
