@@ -42,8 +42,7 @@ class OBSWatcher:
         self.on_log(f"Connecting to OBS WebSocket at {self.host}:{self.port}...")
         self._req_client = obs.ReqClient(host=self.host, port=self.port, password=self.password)
         self._evt_client = obs.EventClient(host=self.host, port=self.port, password=self.password)
-        self._evt_client.callback.register(self._on_replay_saved, "on_replay_buffer_saved")
-        self._evt_client.callback.register(self._on_record_state, "on_record_state_changed")
+        self._evt_client.callback.register([self.on_replay_buffer_saved, self.on_record_state_changed])
         self._running = True
         self.on_log("Connected! Watching for saved replays and recordings.")
 
@@ -69,12 +68,12 @@ class OBSWatcher:
         self._req_client.save_replay_buffer()
         self.on_log("Requested OBS to save replay buffer.")
 
-    def _on_replay_saved(self, data) -> None:
+    def on_replay_buffer_saved(self, data) -> None:
         saved_path = getattr(data, "saved_replay_path", None)
         if saved_path:
             self._queue_convert(Path(saved_path))
 
-    def _on_record_state(self, data) -> None:
+    def on_record_state_changed(self, data) -> None:
         state = getattr(data, "output_state", "")
         out_path = getattr(data, "output_path", None)
         if state == "OBS_WEBSOCKET_OUTPUT_STOPPED" and out_path:
