@@ -10,7 +10,7 @@ import tkinter as tk
 from pathlib import Path
 from tkinter import filedialog, messagebox
 
-from .ffmpeg_engine import convert_video
+from .ffmpeg_engine import convert_video, render_preview_frame
 from .obs_templates import (
     clone_scene_collection_to_vertical,
     export_obs_bundle,
@@ -58,6 +58,17 @@ class _ModernApp:
         self.blur_sigma = tk.IntVar(value=self.preset.blur_sigma)
         self.fg_zoom = tk.DoubleVar(value=self.preset.fg_zoom)
         self.divider_height = tk.IntVar(value=self.preset.divider_height)
+        self.cam_x = tk.DoubleVar(value=self.preset.cam_crop.x)
+        self.cam_y = tk.DoubleVar(value=self.preset.cam_crop.y)
+        self.cam_w = tk.DoubleVar(value=self.preset.cam_crop.w)
+        self.cam_h = tk.DoubleVar(value=self.preset.cam_crop.h)
+        self.main_x = tk.DoubleVar(value=self.preset.main_crop.x)
+        self.main_y = tk.DoubleVar(value=self.preset.main_crop.y)
+        self.main_w = tk.DoubleVar(value=self.preset.main_crop.w)
+        self.main_h = tk.DoubleVar(value=self.preset.main_crop.h)
+        self.out_res = tk.StringVar(value="1080x1920")
+        self.out_fps = tk.StringVar(value="60")
+        self.out_codec = tk.StringVar(value="auto")
 
         # OBS WebSocket state
         self.ws_host = tk.StringVar(value="localhost")
@@ -254,13 +265,35 @@ class _ModernApp:
         ctk.CTkButton(top, text="Save Preset JSON", width=130, command=self._save_preset).pack(side="right", padx=(6, 14))
         ctk.CTkButton(top, text="Load Preset JSON", width=130, command=self._load_preset).pack(side="right", padx=6)
 
-        sliders = ctk.CTkFrame(parent)
+        sliders = ctk.CTkScrollableFrame(parent)
         sliders.pack(fill="both", expand=True, padx=10, pady=6)
+
+        fmt_row = ctk.CTkFrame(sliders, fg_color="transparent")
+        fmt_row.pack(fill="x", padx=14, pady=(6, 10))
+        ctk.CTkLabel(fmt_row, text="Resolution:").pack(side="left", padx=(0, 4))
+        ctk.CTkOptionMenu(fmt_row, values=["1080x1920", "720x1280"], variable=self.out_res, width=115).pack(side="left", padx=(0, 12))
+        ctk.CTkLabel(fmt_row, text="FPS:").pack(side="left", padx=(0, 4))
+        ctk.CTkOptionMenu(fmt_row, values=["60", "30"], variable=self.out_fps, width=70).pack(side="left", padx=(0, 12))
+        ctk.CTkLabel(fmt_row, text="Codec:").pack(side="left", padx=(0, 4))
+        ctk.CTkOptionMenu(fmt_row, values=["auto", "h264_nvenc", "libx264"], variable=self.out_codec, width=110).pack(side="left", padx=(0, 12))
+        ctk.CTkButton(fmt_row, text="Preview Frame", width=115, command=self._preview_frame).pack(side="right")
 
         self._add_slider(sliders, "Facecam Height % (Split-Screen)", self.cam_height_pct, 0.20, 0.60)
         self._add_slider(sliders, "Divider Line Height (px)", self.divider_height, 0, 16)
         self._add_slider(sliders, "Background Blur Sigma (Blurred BG)", self.blur_sigma, 4, 48)
         self._add_slider(sliders, "Foreground Zoom (Blurred BG)", self.fg_zoom, 0.70, 1.40)
+
+        ctk.CTkLabel(sliders, text="Facecam Crop (normalized 0–1)", font=("Segoe UI", 12, "bold")).pack(anchor="w", padx=14, pady=(10, 2))
+        self._add_slider(sliders, "Cam X", self.cam_x, 0.0, 0.90)
+        self._add_slider(sliders, "Cam Y", self.cam_y, 0.0, 0.90)
+        self._add_slider(sliders, "Cam Width", self.cam_w, 0.10, 1.0)
+        self._add_slider(sliders, "Cam Height", self.cam_h, 0.10, 1.0)
+
+        ctk.CTkLabel(sliders, text="Gameplay Crop (normalized 0–1)", font=("Segoe UI", 12, "bold")).pack(anchor="w", padx=14, pady=(10, 2))
+        self._add_slider(sliders, "Main X", self.main_x, 0.0, 0.90)
+        self._add_slider(sliders, "Main Y", self.main_y, 0.0, 0.90)
+        self._add_slider(sliders, "Main Width", self.main_w, 0.10, 1.0)
+        self._add_slider(sliders, "Main Height", self.main_h, 0.10, 1.0)
 
     def _add_slider(self, parent, label: str, var, from_: float, to: float) -> None:
         ctk = self.ctk
@@ -419,16 +452,54 @@ class _ModernApp:
     # Actions
     # ------------------------------------------------------------------
     def _build_current_preset(self) -> Preset:
+        from .presets import OutputConfig
+
+        w_str, h_str = self.out_res.get().split("x")
         return Preset(
             name=self.preset_name.get(),
             layout=self.layout_var.get(),  # type: ignore[arg-type]
-            cam_crop=CropRegion(0.72, 0.68, 0.26, 0.30),
-            main_crop=CropRegion(0.25, 0.0, 0.50, 1.0),
+            cam_crop=CropRegion(self.cam_x.get(), self.cam_y.get(), self.cam_w.get(), self.cam_h.get()).clamp(),
+            main_crop=CropRegion(self.main_x.get(), self.main_y.get(), self.main_w.get(), self.main_h.get()).clamp(),
             cam_height_pct=float(self.cam_height_pct.get()),
             divider_height=int(self.divider_height.get()),
             blur_sigma=int(self.blur_sigma.get()),
             fg_zoom=float(self.fg_zoom.get()),
+            output=OutputConfig(
+                width=int(w_str),
+                height=int(h_str),
+                fps=int(self.out_fps.get()),
+                codec=self.out_codec.get(),
+            ),
         )
+
+    def _preview_frame(self) -> None:
+        src = Path(self.input_path.get().strip())
+        if not src.exists():
+            messagebox.showwarning("No Video", "Select a source video in the Convert tab first.")
+            return
+        preview_path = Path.cwd() / "preview_frame.jpg"
+        preset = self._build_current_preset()
+
+        def _worker() -> None:
+            try:
+                render_preview_frame(src, preview_path, preset)
+                self.root.after(0, lambda: self._show_preview_window(preview_path))
+            except Exception as exc:
+                self.root.after(0, lambda: messagebox.showerror("Preview failed", str(exc)))
+
+        threading.Thread(target=_worker, daemon=True).start()
+
+    def _show_preview_window(self, preview_path: Path) -> None:
+        from PIL import Image
+
+        win = self.ctk.CTkToplevel(self.root)
+        win.title("9:16 Layout Preview")
+        win.geometry("340x600")
+        img = Image.open(preview_path)
+        ctk_img = self.ctk.CTkImage(light_image=img, dark_image=img, size=(315, 560))
+        lbl = self.ctk.CTkLabel(win, image=ctk_img, text="")
+        lbl.image = ctk_img  # keep reference
+        lbl.pack(padx=12, pady=12)
 
     def _apply_named_preset(self, name: str) -> None:
         p = DEFAULT_PRESETS.get(name, Preset())
