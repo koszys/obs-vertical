@@ -269,14 +269,20 @@ class _ModernApp:
         sliders.pack(fill="both", expand=True, padx=10, pady=6)
 
         fmt_row = ctk.CTkFrame(sliders, fg_color="transparent")
-        fmt_row.pack(fill="x", padx=14, pady=(6, 10))
-        ctk.CTkLabel(fmt_row, text="Resolution:").pack(side="left", padx=(0, 4))
-        ctk.CTkOptionMenu(fmt_row, values=["1080x1920", "720x1280"], variable=self.out_res, width=115).pack(side="left", padx=(0, 12))
+        fmt_row.pack(fill="x", padx=14, pady=(6, 6))
+        ctk.CTkLabel(fmt_row, text="Res:").pack(side="left", padx=(0, 4))
+        ctk.CTkOptionMenu(fmt_row, values=["1080x1920", "720x1280"], variable=self.out_res, width=110).pack(side="left", padx=(0, 10))
         ctk.CTkLabel(fmt_row, text="FPS:").pack(side="left", padx=(0, 4))
-        ctk.CTkOptionMenu(fmt_row, values=["60", "30"], variable=self.out_fps, width=70).pack(side="left", padx=(0, 12))
+        ctk.CTkOptionMenu(fmt_row, values=["60", "30"], variable=self.out_fps, width=65).pack(side="left", padx=(0, 10))
         ctk.CTkLabel(fmt_row, text="Codec:").pack(side="left", padx=(0, 4))
-        ctk.CTkOptionMenu(fmt_row, values=["auto", "h264_nvenc", "libx264"], variable=self.out_codec, width=110).pack(side="left", padx=(0, 12))
-        ctk.CTkButton(fmt_row, text="Preview Frame", width=115, command=self._preview_frame).pack(side="right")
+        ctk.CTkOptionMenu(fmt_row, values=["auto", "h264_nvenc", "libx264"], variable=self.out_codec, width=110).pack(side="left")
+
+        ctk.CTkButton(
+            sliders,
+            text="Preview 9:16 Frame",
+            height=36,
+            command=self._preview_frame,
+        ).pack(fill="x", padx=14, pady=(2, 10))
 
         self._add_slider(sliders, "Facecam Height % (Split-Screen)", self.cam_height_pct, 0.20, 0.60)
         self._add_slider(sliders, "Divider Line Height (px)", self.divider_height, 0, 16)
