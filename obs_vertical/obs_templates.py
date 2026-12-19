@@ -261,3 +261,36 @@ def install_obs_vertical(
         "scene_collection": scene_path,
         "launcher": launcher_path,
     }
+
+
+def list_obs_scene_collections(obs_config_dir: Path | None = None) -> list[Path]:
+    """List existing OBS Studio scene collection JSON files (excluding TikTok_Vertical)."""
+    base = obs_config_dir or get_obs_appdata_dir()
+    scenes_dir = base / "basic" / "scenes"
+    if not scenes_dir.exists():
+        return []
+    return sorted(
+        p for p in scenes_dir.glob("*.json") if p.stem != "TikTok_Vertical"
+    )
+
+
+def clone_scene_collection_to_vertical(
+    source_json: Path,
+    preset: Preset,
+    obs_config_dir: Path | None = None,
+) -> Path:
+    """Copy a user's main OBS scene collection into TikTok_Vertical.json.
+
+    Preserves all sources and scenes while renaming the collection to
+    `TikTok_Vertical` so the vertical OBS instance opens with the user's
+    existing scenes/sources ready to arrange for 1080x1920.
+    """
+    base = obs_config_dir or get_obs_appdata_dir()
+    scenes_dir = base / "basic" / "scenes"
+    scenes_dir.mkdir(parents=True, exist_ok=True)
+
+    data = json.loads(source_json.read_text(encoding="utf-8"))
+    data["name"] = "TikTok_Vertical"
+    dest = scenes_dir / "TikTok_Vertical.json"
+    dest.write_text(json.dumps(data, indent=2), encoding="utf-8")
+    return dest

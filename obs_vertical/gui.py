@@ -11,7 +11,12 @@ from pathlib import Path
 from tkinter import filedialog, messagebox
 
 from .ffmpeg_engine import convert_video
-from .obs_templates import export_obs_bundle, install_obs_vertical
+from .obs_templates import (
+    clone_scene_collection_to_vertical,
+    export_obs_bundle,
+    install_obs_vertical,
+    list_obs_scene_collections,
+)
 from .obs_watcher import OBSWatcher, SyncRecorder
 from .presets import CropRegion, DEFAULT_PRESETS, Preset
 
@@ -113,6 +118,13 @@ class _ModernApp:
             height=40,
             command=self._launch_vertical_obs,
         ).pack(side="right", fill="x", expand=True, padx=(8, 0))
+        ctk.CTkButton(
+            setup_card,
+            text="Clone My Main Scenes → Vertical",
+            height=34,
+            fg_color="#34495e",
+            command=self._clone_main_scenes,
+        ).pack(fill="x", padx=14, pady=(0, 12))
 
         live_card = ctk.CTkFrame(parent)
         live_card.pack(fill="x", padx=12, pady=8)
@@ -494,6 +506,35 @@ class _ModernApp:
                 self.root.after(0, lambda: messagebox.showerror("Error", str(exc)))
 
         threading.Thread(target=_worker, daemon=True).start()
+
+    def _clone_main_scenes(self) -> None:
+        collections = list_obs_scene_collections()
+        if not collections:
+            self._log("No existing OBS scene collections found to clone.")
+            messagebox.showwarning("Not found", "No existing OBS scene collections found in AppData.")
+            return
+        src = collections[0]
+        if len(collections) > 1:
+            picked = filedialog.askopenfilename(
+                title="Select OBS Scene Collection to Clone",
+                initialdir=str(src.parent),
+                filetypes=[("OBS Scene Collection", "*.json")],
+            )
+            if not picked:
+                return
+            src = Path(picked)
+        try:
+            dest = clone_scene_collection_to_vertical(src, self._build_current_preset())
+            self._log(f"Cloned '{src.name}' -> {dest}")
+            messagebox.showinfo(
+                "Scenes Cloned",
+                f"Copied '{src.name}' into TikTok_Vertical.json!\n\n"
+                "Tip: On Windows, if your webcam is already open in your main OBS, "
+                "use Virtual Camera in your main OBS to share it with the vertical instance.",
+            )
+        except Exception as exc:
+            self._log(f"Clone failed: {exc}")
+            messagebox.showerror("Clone failed", str(exc))
 
     def _install_obs_vertical(self) -> None:
         try:
