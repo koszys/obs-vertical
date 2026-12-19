@@ -1,7 +1,9 @@
-"""Dark-mode desktop GUI for obs-vertical (CustomTkinter with Tkinter fallback)."""
+"""Organized dark-mode desktop control center for obs-vertical."""
 
 from __future__ import annotations
 
+import shutil
+import subprocess
 import threading
 import tkinter as tk
 from pathlib import Path
@@ -10,7 +12,7 @@ from tkinter import filedialog, messagebox
 from .ffmpeg_engine import convert_video
 from .obs_templates import export_obs_bundle, install_obs_vertical
 from .obs_watcher import OBSWatcher, SyncRecorder
-from .presets import CropRegion, Preset
+from .presets import CropRegion, DEFAULT_PRESETS, Preset
 
 
 def launch_gui() -> None:
@@ -29,101 +31,271 @@ class _ModernApp:
     def __init__(self, ctk) -> None:
         self.ctk = ctk
         self.root = ctk.CTk()
-        self.root.title("OBS Vertical Formatter — TikTok 9:16")
-        self.root.geometry("680x560")
+        self.root.title("OBS Vertical Formatter — Control Center")
+        self.root.geometry("760x640")
+        self.root.minsize(700, 560)
 
         self.preset = Preset()
         self.watcher: OBSWatcher | None = None
+        self.launcher_path = Path.cwd() / "launch_vertical_obs.bat"
+
+        # Shared state
         self.input_path = tk.StringVar()
         self.output_dir = tk.StringVar(value=str(Path.home() / "Videos" / "TikTok_Ready"))
         self.layout_var = tk.StringVar(value="split_screen")
+        self.preset_name = tk.StringVar(value="default")
+
+        # Crop / layout state
+        self.cam_height_pct = tk.DoubleVar(value=self.preset.cam_height_pct)
+        self.blur_sigma = tk.IntVar(value=self.preset.blur_sigma)
+        self.fg_zoom = tk.DoubleVar(value=self.preset.fg_zoom)
+        self.divider_height = tk.IntVar(value=self.preset.divider_height)
+
+        # OBS WebSocket state
         self.ws_host = tk.StringVar(value="localhost")
         self.ws_port = tk.StringVar(value="4455")
         self.ws_vport = tk.StringVar(value="4456")
         self.ws_pass = tk.StringVar(value="")
 
+        # Header
+        header = ctk.CTkFrame(self.root, corner_radius=0, height=48)
+        header.pack(fill="x")
+        ctk.CTkLabel(
+            header,
+            text="OBS Vertical Formatter",
+            font=("Segoe UI", 16, "bold"),
+        ).pack(side="left", padx=16, pady=10)
+        self.conn_badge = ctk.CTkLabel(
+            header,
+            text="● Disconnected",
+            text_color="#95a5a6",
+            font=("Segoe UI", 12, "bold"),
+        )
+        self.conn_badge.pack(side="right", padx=16)
+
         tabs = ctk.CTkTabview(self.root)
-        tabs.pack(fill="both", expand=True, padx=14, pady=14)
+        tabs.pack(fill="both", expand=True, padx=14, pady=12)
 
-        self._build_convert_tab(tabs.add("Convert Clips"))
-        self._build_obs_tab(tabs.add("Live / OBS"))
+        self._build_convert_tab(tabs.add("Convert"))
+        self._build_presets_tab(tabs.add("Presets & Layout"))
+        self._build_obs_tab(tabs.add("OBS Control"))
+        self._build_system_tab(tabs.add("System & Help"))
 
+    # ------------------------------------------------------------------
+    # Tab 1: Convert
+    # ------------------------------------------------------------------
     def _build_convert_tab(self, parent) -> None:
         ctk = self.ctk
-        ctk.CTkLabel(parent, text="Input Video (16:9 OBS Recording)").pack(anchor="w", padx=12, pady=(12, 2))
-        row = ctk.CTkFrame(parent, fg_color="transparent")
-        row.pack(fill="x", padx=12)
-        ctk.CTkEntry(row, textvariable=self.input_path).pack(side="left", fill="x", expand=True, padx=(0, 8))
-        ctk.CTkButton(row, text="Browse", width=90, command=self._browse_input).pack(side="right")
+        card = ctk.CTkFrame(parent)
+        card.pack(fill="x", padx=10, pady=(10, 8))
 
-        ctk.CTkLabel(parent, text="Output Folder").pack(anchor="w", padx=12, pady=(12, 2))
-        row2 = ctk.CTkFrame(parent, fg_color="transparent")
-        row2.pack(fill="x", padx=12)
+        ctk.CTkLabel(card, text="Source Recording (16:9)", font=("Segoe UI", 13, "bold")).pack(
+            anchor="w", padx=14, pady=(12, 4)
+        )
+        row = ctk.CTkFrame(card, fg_color="transparent")
+        row.pack(fill="x", padx=14, pady=(0, 10))
+        ctk.CTkEntry(row, textvariable=self.input_path, placeholder_text="Select an .mp4 / .mkv file...").pack(
+            side="left", fill="x", expand=True, padx=(0, 8)
+        )
+        ctk.CTkButton(row, text="Browse File", width=105, command=self._browse_input).pack(side="right")
+
+        ctk.CTkLabel(card, text="Output Folder", font=("Segoe UI", 13, "bold")).pack(
+            anchor="w", padx=14, pady=(4, 4)
+        )
+        row2 = ctk.CTkFrame(card, fg_color="transparent")
+        row2.pack(fill="x", padx=14, pady=(0, 12))
         ctk.CTkEntry(row2, textvariable=self.output_dir).pack(side="left", fill="x", expand=True, padx=(0, 8))
-        ctk.CTkButton(row2, text="Folder", width=90, command=self._browse_output).pack(side="right")
+        ctk.CTkButton(row2, text="Choose Folder", width=105, command=self._browse_output).pack(side="right")
 
-        ctk.CTkLabel(parent, text="Vertical Layout Mode").pack(anchor="w", padx=12, pady=(14, 4))
-        seg = ctk.CTkSegmentedButton(
-            parent,
+        opts = ctk.CTkFrame(parent)
+        opts.pack(fill="x", padx=10, pady=8)
+        ctk.CTkLabel(opts, text="Layout Mode", font=("Segoe UI", 13, "bold")).pack(
+            anchor="w", padx=14, pady=(12, 6)
+        )
+        ctk.CTkSegmentedButton(
+            opts,
             values=["split_screen", "blurred_bg"],
             variable=self.layout_var,
-        )
-        seg.pack(anchor="w", padx=12)
+        ).pack(anchor="w", padx=14, pady=(0, 14))
 
-        self.progress = ctk.CTkProgressBar(parent)
+        prog_card = ctk.CTkFrame(parent)
+        prog_card.pack(fill="x", padx=10, pady=8)
+        self.progress = ctk.CTkProgressBar(prog_card)
         self.progress.set(0)
-        self.progress.pack(fill="x", padx=12, pady=(28, 6))
-
-        self.status_label = ctk.CTkLabel(parent, text="Ready.")
-        self.status_label.pack(anchor="w", padx=12)
+        self.progress.pack(fill="x", padx=14, pady=(16, 6))
+        self.status_label = ctk.CTkLabel(prog_card, text="Ready to convert.")
+        self.status_label.pack(anchor="w", padx=14, pady=(0, 12))
 
         ctk.CTkButton(
             parent,
-            text="Convert to 1080×1920 MP4",
-            height=40,
+            text="Convert to 1080×1920 MP4 (TikTok Ready)",
+            height=42,
+            font=("Segoe UI", 13, "bold"),
             command=self._start_convert,
-        ).pack(fill="x", padx=12, pady=18)
+        ).pack(fill="x", padx=10, pady=12)
 
+    # ------------------------------------------------------------------
+    # Tab 2: Presets & Layout
+    # ------------------------------------------------------------------
+    def _build_presets_tab(self, parent) -> None:
+        ctk = self.ctk
+        top = ctk.CTkFrame(parent)
+        top.pack(fill="x", padx=10, pady=10)
+        ctk.CTkLabel(top, text="Built-in Preset:", font=("Segoe UI", 13, "bold")).pack(side="left", padx=(14, 8), pady=12)
+        ctk.CTkOptionMenu(
+            top,
+            values=list(DEFAULT_PRESETS.keys()),
+            variable=self.preset_name,
+            command=self._apply_named_preset,
+        ).pack(side="left", padx=4)
+        ctk.CTkButton(top, text="Save Preset JSON", width=130, command=self._save_preset).pack(side="right", padx=(6, 14))
+        ctk.CTkButton(top, text="Load Preset JSON", width=130, command=self._load_preset).pack(side="right", padx=6)
+
+        sliders = ctk.CTkFrame(parent)
+        sliders.pack(fill="both", expand=True, padx=10, pady=6)
+
+        self._add_slider(sliders, "Facecam Height % (Split-Screen)", self.cam_height_pct, 0.20, 0.60)
+        self._add_slider(sliders, "Divider Line Height (px)", self.divider_height, 0, 16)
+        self._add_slider(sliders, "Background Blur Sigma (Blurred BG)", self.blur_sigma, 4, 48)
+        self._add_slider(sliders, "Foreground Zoom (Blurred BG)", self.fg_zoom, 0.70, 1.40)
+
+    def _add_slider(self, parent, label: str, var, from_: float, to: float) -> None:
+        ctk = self.ctk
+        row = ctk.CTkFrame(parent, fg_color="transparent")
+        row.pack(fill="x", padx=14, pady=10)
+        ctk.CTkLabel(row, text=label, width=260, anchor="w").pack(side="left")
+        val_lbl = ctk.CTkLabel(row, text=f"{var.get():.2f}" if isinstance(var, tk.DoubleVar) else str(var.get()), width=55)
+        val_lbl.pack(side="right")
+
+        def _on_change(v: float) -> None:
+            if isinstance(var, tk.IntVar):
+                val_lbl.configure(text=str(int(round(v))))
+            else:
+                val_lbl.configure(text=f"{v:.2f}")
+
+        ctk.CTkSlider(row, from_=from_, to=to, variable=var, command=_on_change).pack(
+            side="left", fill="x", expand=True, padx=10
+        )
+
+    # ------------------------------------------------------------------
+    # Tab 3: OBS Control
+    # ------------------------------------------------------------------
     def _build_obs_tab(self, parent) -> None:
         ctk = self.ctk
-        ctk.CTkLabel(
-            parent,
-            text="Standalone Vertical OBS Profile (No third-party plugins needed)",
-            font=("Segoe UI", 13, "bold"),
-        ).pack(anchor="w", padx=12, pady=(12, 6))
 
-        setup_row = ctk.CTkFrame(parent, fg_color="transparent")
-        setup_row.pack(fill="x", padx=12, pady=(0, 14))
-        ctk.CTkButton(
-            setup_row,
-            text="1-Click Install into OBS",
-            command=self._install_obs_vertical,
-        ).pack(side="left", padx=(0, 8))
-        ctk.CTkButton(
-            setup_row,
-            text="Export Bundle...",
-            command=self._generate_obs_bundle,
-        ).pack(side="left")
-
-        ctk.CTkLabel(parent, text="OBS WebSocket Auto-Clipper & Sync Recording (v5)").pack(
-            anchor="w", padx=12, pady=(4, 4)
+        setup = ctk.CTkFrame(parent)
+        setup.pack(fill="x", padx=10, pady=(10, 6))
+        ctk.CTkLabel(setup, text="Vertical OBS Instance Setup (No Plugins)", font=("Segoe UI", 13, "bold")).pack(
+            anchor="w", padx=14, pady=(10, 6)
         )
-        grid = ctk.CTkFrame(parent, fg_color="transparent")
-        grid.pack(fill="x", padx=12)
-        ctk.CTkEntry(grid, textvariable=self.ws_host, placeholder_text="Host", width=140).pack(side="left", padx=(0, 6))
+        setup_row = ctk.CTkFrame(setup, fg_color="transparent")
+        setup_row.pack(fill="x", padx=14, pady=(0, 12))
+        ctk.CTkButton(setup_row, text="1. Install into OBS", width=150, command=self._install_obs_vertical).pack(side="left", padx=(0, 8))
+        ctk.CTkButton(setup_row, text="2. Launch Vertical OBS", width=165, command=self._launch_vertical_obs).pack(side="left", padx=(0, 8))
+        ctk.CTkButton(setup_row, text="Export Bundle...", width=130, fg_color="#34495e", command=self._generate_obs_bundle).pack(side="left")
+
+        ws = ctk.CTkFrame(parent)
+        ws.pack(fill="x", padx=10, pady=6)
+        ctk.CTkLabel(ws, text="WebSocket Connection & Sync Recording", font=("Segoe UI", 13, "bold")).pack(
+            anchor="w", padx=14, pady=(10, 6)
+        )
+        grid = ctk.CTkFrame(ws, fg_color="transparent")
+        grid.pack(fill="x", padx=14)
+        ctk.CTkEntry(grid, textvariable=self.ws_host, placeholder_text="Host", width=150).pack(side="left", padx=(0, 6))
         ctk.CTkEntry(grid, textvariable=self.ws_port, placeholder_text="Horiz", width=70).pack(side="left", padx=(0, 6))
         ctk.CTkEntry(grid, textvariable=self.ws_vport, placeholder_text="Vert", width=70).pack(side="left", padx=(0, 6))
-        ctk.CTkEntry(grid, textvariable=self.ws_pass, placeholder_text="Password", show="*", width=140).pack(side="left")
+        ctk.CTkEntry(grid, textvariable=self.ws_pass, placeholder_text="Password", show="*", width=160).pack(side="left")
 
-        btn_row = ctk.CTkFrame(parent, fg_color="transparent")
-        btn_row.pack(fill="x", padx=12, pady=12)
-        ctk.CTkButton(btn_row, text="Connect & Watch", width=130, command=self._toggle_watch).pack(side="left", padx=(0, 6))
+        btn_row = ctk.CTkFrame(ws, fg_color="transparent")
+        btn_row.pack(fill="x", padx=14, pady=12)
+        self.watch_btn = ctk.CTkButton(btn_row, text="Connect & Watch", width=140, command=self._toggle_watch)
+        self.watch_btn.pack(side="left", padx=(0, 6))
         ctk.CTkButton(btn_row, text="Save Replay", width=105, command=self._save_replay).pack(side="left", padx=(0, 6))
         ctk.CTkButton(btn_row, text="● Record Both", width=120, fg_color="#c0392b", hover_color="#962d22", command=self._sync_start).pack(side="left", padx=(0, 6))
-        ctk.CTkButton(btn_row, text="■ Stop Both", width=110, command=self._sync_stop).pack(side="left")
+        ctk.CTkButton(btn_row, text="■ Stop Both", width=110, fg_color="#555555", command=self._sync_stop).pack(side="left")
 
-        self.log_box = ctk.CTkTextbox(parent, height=180)
-        self.log_box.pack(fill="both", expand=True, padx=12, pady=(4, 12))
+        log_frame = ctk.CTkFrame(parent)
+        log_frame.pack(fill="both", expand=True, padx=10, pady=(6, 10))
+        ctk.CTkLabel(log_frame, text="Activity Log", font=("Segoe UI", 12, "bold")).pack(anchor="w", padx=14, pady=(8, 2))
+        self.log_box = ctk.CTkTextbox(log_frame, height=150)
+        self.log_box.pack(fill="both", expand=True, padx=14, pady=(0, 12))
+
+    # ------------------------------------------------------------------
+    # Tab 4: System & Help
+    # ------------------------------------------------------------------
+    def _build_system_tab(self, parent) -> None:
+        ctk = self.ctk
+        card = ctk.CTkFrame(parent)
+        card.pack(fill="x", padx=10, pady=10)
+        ctk.CTkLabel(card, text="Environment Status", font=("Segoe UI", 13, "bold")).pack(
+            anchor="w", padx=14, pady=(12, 8)
+        )
+        ffmpeg_ok = shutil.which("ffmpeg") is not None
+        obs_ok = Path(r"C:\Program Files\obs-studio\bin\64bit\obs64.exe").exists()
+        ctk.CTkLabel(
+            card,
+            text=f"FFmpeg on PATH: {'✓ Installed' if ffmpeg_ok else '✗ Not found (run: winget install Gyan.FFmpeg)'}",
+            text_color="#2ecc71" if ffmpeg_ok else "#e74c3c",
+        ).pack(anchor="w", padx=14, pady=2)
+        ctk.CTkLabel(
+            card,
+            text=f"OBS Studio: {'✓ Found' if obs_ok else '✗ Not found at default path'}",
+            text_color="#2ecc71" if obs_ok else "#e74c3c",
+        ).pack(anchor="w", padx=14, pady=(2, 12))
+
+        guide = ctk.CTkFrame(parent)
+        guide.pack(fill="x", padx=10, pady=8)
+        ctk.CTkLabel(guide, text="Quick Setup Checklist", font=("Segoe UI", 13, "bold")).pack(
+            anchor="w", padx=14, pady=(12, 6)
+        )
+        steps = (
+            "1. In OBS Studio: Tools → WebSocket Server Settings → Enable WebSocket server (port 4455).\n"
+            "2. In the OBS Control tab, click '1. Install into OBS' once.\n"
+            "3. Click '2. Launch Vertical OBS' to open the 1080×1920 second instance (port 4456).\n"
+            "4. Use '● Record Both' / '■ Stop Both' to record horizontal and vertical together."
+        )
+        ctk.CTkLabel(guide, text=steps, justify="left").pack(anchor="w", padx=14, pady=(0, 14))
+
+    # ------------------------------------------------------------------
+    # Actions
+    # ------------------------------------------------------------------
+    def _build_current_preset(self) -> Preset:
+        return Preset(
+            name=self.preset_name.get(),
+            layout=self.layout_var.get(),  # type: ignore[arg-type]
+            cam_crop=CropRegion(0.72, 0.68, 0.26, 0.30),
+            main_crop=CropRegion(0.25, 0.0, 0.50, 1.0),
+            cam_height_pct=float(self.cam_height_pct.get()),
+            divider_height=int(self.divider_height.get()),
+            blur_sigma=int(self.blur_sigma.get()),
+            fg_zoom=float(self.fg_zoom.get()),
+        )
+
+    def _apply_named_preset(self, name: str) -> None:
+        p = DEFAULT_PRESETS.get(name, Preset())
+        self.layout_var.set(p.layout)
+        self.cam_height_pct.set(p.cam_height_pct)
+        self.divider_height.set(p.divider_height)
+        self.blur_sigma.set(p.blur_sigma)
+        self.fg_zoom.set(p.fg_zoom)
+
+    def _save_preset(self) -> None:
+        path = filedialog.asksaveasfilename(defaultextension=".json", filetypes=[("JSON", "*.json")])
+        if path:
+            self._build_current_preset().save(Path(path))
+            self._log(f"Saved preset: {path}")
+
+    def _load_preset(self) -> None:
+        path = filedialog.askopenfilename(filetypes=[("JSON", "*.json")])
+        if path:
+            p = Preset.load(Path(path))
+            self.preset_name.set(p.name)
+            self.layout_var.set(p.layout)
+            self.cam_height_pct.set(p.cam_height_pct)
+            self.divider_height.set(p.divider_height)
+            self.blur_sigma.set(p.blur_sigma)
+            self.fg_zoom.set(p.fg_zoom)
+            self._log(f"Loaded preset: {path}")
 
     def _browse_input(self) -> None:
         path = filedialog.askopenfilename(
@@ -140,6 +312,14 @@ class _ModernApp:
     def _log(self, msg: str) -> None:
         self.root.after(0, lambda: (self.log_box.insert("end", msg + "\n"), self.log_box.see("end")))
 
+    def _set_conn_badge(self, connected: bool) -> None:
+        if connected:
+            self.conn_badge.configure(text="● Connected", text_color="#2ecc71")
+            self.watch_btn.configure(text="Disconnect")
+        else:
+            self.conn_badge.configure(text="● Disconnected", text_color="#95a5a6")
+            self.watch_btn.configure(text="Connect & Watch")
+
     def _start_convert(self) -> None:
         src = Path(self.input_path.get().strip())
         if not src.exists():
@@ -147,7 +327,7 @@ class _ModernApp:
             return
         out_dir = Path(self.output_dir.get().strip())
         dest = out_dir / f"{src.stem}_vertical.mp4"
-        preset = Preset(layout=self.layout_var.get(), cam_crop=CropRegion(0.72, 0.68, 0.26, 0.30))
+        preset = self._build_current_preset()
 
         self.status_label.configure(text=f"Converting {src.name}...")
         self.progress.set(0)
@@ -175,12 +355,22 @@ class _ModernApp:
     def _install_obs_vertical(self) -> None:
         try:
             vport = int(self.ws_vport.get().strip() or 4456)
-            installed = install_obs_vertical(self.preset, vertical_ws_port=vport)
+            installed = install_obs_vertical(self._build_current_preset(), vertical_ws_port=vport)
+            self.launcher_path = installed["launcher"]
             self._log("Installed TikTok_Vertical into OBS Studio:")
             for k, p in installed.items():
                 self._log(f"  {k}: {p}")
         except Exception as exc:
             self._log(f"Install failed: {exc}")
+
+    def _launch_vertical_obs(self) -> None:
+        if not self.launcher_path.exists():
+            self._install_obs_vertical()
+        try:
+            subprocess.Popen(["cmd", "/c", str(self.launcher_path)], cwd=str(self.launcher_path.parent))
+            self._log("Launched vertical OBS Studio instance.")
+        except Exception as exc:
+            self._log(f"Launch failed: {exc}")
 
     def _sync_recorder(self) -> SyncRecorder:
         return SyncRecorder(
@@ -201,7 +391,7 @@ class _ModernApp:
         dest = filedialog.askdirectory(title="Select folder for OBS Vertical Bundle")
         if not dest:
             return
-        bundle = export_obs_bundle(Path(dest), self.preset)
+        bundle = export_obs_bundle(Path(dest), self._build_current_preset())
         self._log("Generated OBS vertical bundle:")
         for k, p in bundle.items():
             self._log(f"  {k}: {p}")
@@ -210,14 +400,14 @@ class _ModernApp:
         if self.watcher is not None:
             self.watcher.stop()
             self.watcher = None
+            self._set_conn_badge(False)
             return
-        self.preset.layout = self.layout_var.get()  # type: ignore[assignment]
         self.watcher = OBSWatcher(
             host=self.ws_host.get().strip(),
             port=int(self.ws_port.get().strip() or 4455),
             password=self.ws_pass.get(),
             output_dir=Path(self.output_dir.get().strip()),
-            preset=self.preset,
+            preset=self._build_current_preset(),
             on_log=self._log,
         )
         threading.Thread(target=self._safe_start_watch, daemon=True).start()
@@ -226,9 +416,11 @@ class _ModernApp:
         try:
             assert self.watcher is not None
             self.watcher.start()
+            self.root.after(0, lambda: self._set_conn_badge(True))
         except Exception as exc:
             self._log(f"Connection failed: {exc}")
             self.watcher = None
+            self.root.after(0, lambda: self._set_conn_badge(False))
 
     def _save_replay(self) -> None:
         if not self.watcher:
