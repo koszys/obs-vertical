@@ -80,11 +80,100 @@ class _ModernApp:
 
         tabs = ctk.CTkTabview(self.root)
         tabs.pack(fill="both", expand=True, padx=14, pady=12)
+        self.tabs = tabs
 
+        self._build_quickstart_tab(tabs.add("Quick Start"))
         self._build_convert_tab(tabs.add("Convert"))
         self._build_presets_tab(tabs.add("Presets & Layout"))
         self._build_obs_tab(tabs.add("OBS Control"))
         self._build_system_tab(tabs.add("System & Help"))
+
+    # ------------------------------------------------------------------
+    # Tab 0: Quick Start (First Tab)
+    # ------------------------------------------------------------------
+    def _build_quickstart_tab(self, parent) -> None:
+        ctk = self.ctk
+
+        setup_card = ctk.CTkFrame(parent)
+        setup_card.pack(fill="x", padx=12, pady=(12, 8))
+        ctk.CTkLabel(
+            setup_card, text="Setup (One-Time)", font=("Segoe UI", 14, "bold")
+        ).pack(anchor="w", padx=14, pady=(12, 6))
+        s_row = ctk.CTkFrame(setup_card, fg_color="transparent")
+        s_row.pack(fill="x", padx=14, pady=(0, 14))
+        ctk.CTkButton(
+            s_row,
+            text="1. Install Vertical Profile into OBS",
+            height=40,
+            command=self._install_obs_vertical,
+        ).pack(side="left", fill="x", expand=True, padx=(0, 8))
+        ctk.CTkButton(
+            s_row,
+            text="2. Launch Vertical OBS",
+            height=40,
+            command=self._launch_vertical_obs,
+        ).pack(side="right", fill="x", expand=True, padx=(8, 0))
+
+        live_card = ctk.CTkFrame(parent)
+        live_card.pack(fill="x", padx=12, pady=8)
+        ctk.CTkLabel(
+            live_card, text="Live Recording Control", font=("Segoe UI", 14, "bold")
+        ).pack(anchor="w", padx=14, pady=(12, 6))
+        l_row1 = ctk.CTkFrame(live_card, fg_color="transparent")
+        l_row1.pack(fill="x", padx=14, pady=(0, 8))
+        ctk.CTkButton(
+            l_row1,
+            text="● Record Both (Horiz + Vert)",
+            height=44,
+            fg_color="#c0392b",
+            hover_color="#962d22",
+            font=("Segoe UI", 13, "bold"),
+            command=self._sync_start,
+        ).pack(side="left", fill="x", expand=True, padx=(0, 8))
+        ctk.CTkButton(
+            l_row1,
+            text="■ Stop Both",
+            height=44,
+            fg_color="#555555",
+            font=("Segoe UI", 13, "bold"),
+            command=self._sync_stop,
+        ).pack(side="right", fill="x", expand=True, padx=(8, 0))
+
+        l_row2 = ctk.CTkFrame(live_card, fg_color="transparent")
+        l_row2.pack(fill="x", padx=14, pady=(0, 14))
+        ctk.CTkButton(
+            l_row2,
+            text="Connect & Auto-Clip Watch",
+            height=38,
+            command=self._toggle_watch,
+        ).pack(side="left", fill="x", expand=True, padx=(0, 8))
+        ctk.CTkButton(
+            l_row2,
+            text="Save Replay Now",
+            height=38,
+            command=self._save_replay,
+        ).pack(side="right", fill="x", expand=True, padx=(8, 0))
+
+        clip_card = ctk.CTkFrame(parent)
+        clip_card.pack(fill="x", padx=12, pady=8)
+        ctk.CTkLabel(
+            clip_card, text="TikTok Clip Converter", font=("Segoe UI", 14, "bold")
+        ).pack(anchor="w", padx=14, pady=(12, 6))
+        c_row = ctk.CTkFrame(clip_card, fg_color="transparent")
+        c_row.pack(fill="x", padx=14, pady=(0, 14))
+        ctk.CTkButton(
+            c_row,
+            text="Open Clip Converter →",
+            height=38,
+            command=lambda: self.tabs.set("Convert"),
+        ).pack(side="left", fill="x", expand=True, padx=(0, 8))
+        ctk.CTkButton(
+            c_row,
+            text="Presets & Layout →",
+            height=38,
+            fg_color="#34495e",
+            command=lambda: self.tabs.set("Presets & Layout"),
+        ).pack(side="right", fill="x", expand=True, padx=(8, 0))
 
     # ------------------------------------------------------------------
     # Tab 1: Convert
