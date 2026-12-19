@@ -277,12 +277,25 @@ class _ModernApp:
         ctk.CTkLabel(fmt_row, text="Codec:").pack(side="left", padx=(0, 4))
         ctk.CTkOptionMenu(fmt_row, values=["auto", "h264_nvenc", "libx264"], variable=self.out_codec, width=110).pack(side="left")
 
-        ctk.CTkButton(
+        prev_src = ctk.CTkFrame(sliders, fg_color="transparent")
+        prev_src.pack(fill="x", padx=14, pady=(2, 6))
+        ctk.CTkEntry(
+            prev_src,
+            textvariable=self.input_path,
+            placeholder_text="Select a video to preview / convert...",
+        ).pack(side="left", fill="x", expand=True, padx=(0, 6))
+        ctk.CTkButton(prev_src, text="Browse", width=75, command=self._browse_input).pack(side="left", padx=(0, 6))
+        ctk.CTkButton(prev_src, text="Clear", width=60, fg_color="#555555", command=self._clear_input).pack(side="left")
+
+        self.preview_btn = ctk.CTkButton(
             sliders,
             text="Preview 9:16 Frame",
             height=36,
             command=self._preview_frame,
-        ).pack(fill="x", padx=14, pady=(2, 10))
+        )
+        self.preview_btn.pack(fill="x", padx=14, pady=(2, 10))
+        self.input_path.trace_add("write", lambda *_: self._update_preview_btn_state())
+        self._update_preview_btn_state()
 
         self._add_slider(sliders, "Facecam Height % (Split-Screen)", self.cam_height_pct, 0.20, 0.60)
         self._add_slider(sliders, "Divider Line Height (px)", self.divider_height, 0, 16)
@@ -540,10 +553,20 @@ class _ModernApp:
         if path:
             self.input_path.set(path)
 
+    def _update_preview_btn_state(self) -> None:
+        if not hasattr(self, "preview_btn"):
+            return
+        has_input = bool(self.input_path.get().strip())
+        if has_input:
+            self.preview_btn.configure(state="normal", text="Preview 9:16 Frame")
+        else:
+            self.preview_btn.configure(state="disabled", text="Preview 9:16 Frame (Select a video first)")
+
     def _clear_input(self) -> None:
         self.input_path.set("")
         self.progress.set(0)
         self.status_label.configure(text="Ready to convert.")
+        self._update_preview_btn_state()
 
     def _browse_output(self) -> None:
         path = filedialog.askdirectory()
