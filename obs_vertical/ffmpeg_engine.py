@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -24,16 +25,24 @@ class MediaInfo:
 
 
 def find_binary(name: str, override: str | None = None) -> str:
-    """Locate ffmpeg or ffprobe on PATH or via an explicit override path."""
+    """Locate ffmpeg or ffprobe on PATH, WinGet Packages, or via override."""
     if override and Path(override).exists():
         return override
     found = shutil.which(name)
-    if not found:
-        raise FileNotFoundError(
-            f"{name} was not found on PATH. Install FFmpeg on Windows with:\n"
-            "  winget install Gyan.FFmpeg"
-        )
-    return found
+    if found:
+        return found
+    local_appdata = os.environ.get("LOCALAPPDATA")
+    if local_appdata:
+        winget_root = Path(local_appdata) / "Microsoft" / "WinGet" / "Packages"
+        if winget_root.exists():
+            exe = f"{name}.exe" if os.name == "nt" and not name.endswith(".exe") else name
+            matches = list(winget_root.rglob(exe))
+            if matches:
+                return str(matches[0])
+    raise FileNotFoundError(
+        f"{name} was not found on PATH. Install FFmpeg on Windows with:\n"
+        "  winget install Gyan.FFmpeg"
+    )
 
 
 def probe_media(input_path: Path, ffprobe_path: str | None = None) -> MediaInfo:
