@@ -1,0 +1,18 @@
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+dist/
+build/
+*.egg-info/
+.pytest_cache/
+
+# Exported videos & local OBS credentials
+*.mp4
+*.mkv
+*.mov
+*.flv
+TikTok_Ready/
+obs_vertical_bundle/
+config.local.json
