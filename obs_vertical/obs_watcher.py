@@ -92,3 +92,54 @@ class OBSWatcher:
                 self.on_log(f"Conversion failed for {src.name}: {exc}")
 
         threading.Thread(target=_worker, daemon=True).start()
+
+
+class SyncRecorder:
+    """Starts/stops recording on both horizontal and vertical OBS instances together."""
+
+    def __init__(
+        self,
+        host: str = "localhost",
+        horizontal_port: int = 4455,
+        vertical_port: int = 4456,
+        password: str = "",
+        on_log: LogCallback | None = None,
+    ) -> None:
+        self.host = host
+        self.horizontal_port = horizontal_port
+        self.vertical_port = vertical_port
+        self.password = password
+        self.on_log = on_log or print
+
+    def _connect(self, port: int):
+        import obsws_python as obs  # type: ignore[import-untyped]
+
+        return obs.ReqClient(host=self.host, port=port, password=self.password)
+
+    def start_recording_both(self) -> None:
+        """Start recording on both horizontal and vertical OBS instances."""
+        for label, port in (
+            ("Horizontal", self.horizontal_port),
+            ("Vertical", self.vertical_port),
+        ):
+            try:
+                client = self._connect(port)
+                client.start_record()
+                client.disconnect()
+                self.on_log(f"[{label}:{port}] Started recording.")
+            except Exception as exc:
+                self.on_log(f"[{label}:{port}] Failed to start recording: {exc}")
+
+    def stop_recording_both(self) -> None:
+        """Stop recording on both horizontal and vertical OBS instances."""
+        for label, port in (
+            ("Horizontal", self.horizontal_port),
+            ("Vertical", self.vertical_port),
+        ):
+            try:
+                client = self._connect(port)
+                client.stop_record()
+                client.disconnect()
+                self.on_log(f"[{label}:{port}] Stopped recording.")
+            except Exception as exc:
+                self.on_log(f"[{label}:{port}] Failed to stop recording: {exc}")

@@ -8,6 +8,7 @@ profile and scene collection for simultaneous horizontal + vertical streaming.
 from __future__ import annotations
 
 import json
+import os
 import uuid
 from pathlib import Path
 
@@ -205,6 +206,58 @@ def export_obs_bundle(output_dir: Path, preset: Preset) -> dict[str, Path]:
 
     return {
         "basic_ini": ini_path,
+        "scene_collection": scene_path,
+        "launcher": launcher_path,
+    }
+
+
+def get_obs_appdata_dir() -> Path:
+    """Return the default Windows OBS Studio AppData directory."""
+    appdata = os.environ.get("APPDATA")
+    if appdata:
+        return Path(appdata) / "obs-studio"
+    return Path.home() / "AppData" / "Roaming" / "obs-studio"
+
+
+def install_obs_vertical(
+    preset: Preset,
+    obs_config_dir: Path | None = None,
+    vertical_ws_port: int = 4456,
+    launcher_dir: Path | None = None,
+) -> dict[str, Path]:
+    """Auto-install TikTok_Vertical profile & scene collection directly into OBS."""
+    base = obs_config_dir or get_obs_appdata_dir()
+    profile_dir = base / "basic" / "profiles" / "TikTok_Vertical"
+    scenes_dir = base / "basic" / "scenes"
+    profile_dir.mkdir(parents=True, exist_ok=True)
+    scenes_dir.mkdir(parents=True, exist_ok=True)
+
+    ini_path = profile_dir / "basic.ini"
+    ini_path.write_text(generate_basic_ini(preset), encoding="utf-8")
+
+    scene_path = scenes_dir / "TikTok_Vertical.json"
+    scene_path.write_text(
+        json.dumps(generate_scene_collection(preset), indent=2),
+        encoding="utf-8",
+    )
+
+    out_launcher_dir = launcher_dir or Path.cwd()
+    out_launcher_dir.mkdir(parents=True, exist_ok=True)
+    launcher_path = out_launcher_dir / "launch_vertical_obs.bat"
+    launcher_path.write_text(
+        "@echo off\r\n"
+        "echo Launching vertical OBS Studio instance (WebSocket port "
+        f"{vertical_ws_port})...\r\n"
+        'start "" "C:\\Program Files\\obs-studio\\bin\\64bit\\obs64.exe" '
+        '--multi --disable-shutdown-check '
+        '--profile "TikTok_Vertical" '
+        '--collection "TikTok_Vertical" '
+        f'--websocket_port {vertical_ws_port}\r\n',
+        encoding="utf-8",
+    )
+
+    return {
+        "profile_ini": ini_path,
         "scene_collection": scene_path,
         "launcher": launcher_path,
     }

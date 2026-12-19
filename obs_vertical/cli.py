@@ -8,8 +8,8 @@ import time
 from pathlib import Path
 
 from .ffmpeg_engine import convert_video
-from .obs_templates import export_obs_bundle
-from .obs_watcher import OBSWatcher
+from .obs_templates import export_obs_bundle, install_obs_vertical
+from .obs_watcher import OBSWatcher, SyncRecorder
 from .presets import DEFAULT_PRESETS, Preset
 
 VIDEO_EXTS = {".mp4", ".mkv", ".mov", ".flv", ".avi", ".webm"}
@@ -55,6 +55,25 @@ def main(argv: list[str] | None = None) -> int:
     )
     p_obs.add_argument("-o", "--out", type=Path, default=Path("obs_vertical_bundle"))
     p_obs.add_argument("--preset", default="default")
+
+    # install-obs
+    p_inst = sub.add_parser(
+        "install-obs",
+        help="Auto-install TikTok_Vertical profile & scenes directly into OBS AppData.",
+    )
+    p_inst.add_argument("--preset", default="default")
+    p_inst.add_argument("--vertical-port", type=int, default=4456)
+
+    # sync-record
+    p_sync = sub.add_parser(
+        "sync-record",
+        help="Start or stop recording on both horizontal (4455) and vertical (4456) OBS.",
+    )
+    p_sync.add_argument("action", choices=["start", "stop"])
+    p_sync.add_argument("--host", default="localhost")
+    p_sync.add_argument("--horizontal-port", type=int, default=4455)
+    p_sync.add_argument("--vertical-port", type=int, default=4456)
+    p_sync.add_argument("--password", default="")
 
     # watch
     p_watch = sub.add_parser("watch", help="Watch OBS WebSocket and auto-convert clips.")
@@ -106,6 +125,27 @@ def main(argv: list[str] | None = None) -> int:
         print("Generated OBS vertical bundle:")
         for key, path in bundle.items():
             print(f"  {key}: {path}")
+        return 0
+
+    if args.command == "install-obs":
+        preset = _load_preset(args.preset, None)
+        installed = install_obs_vertical(preset, vertical_ws_port=args.vertical_port)
+        print("Installed TikTok_Vertical directly into OBS Studio:")
+        for key, path in installed.items():
+            print(f"  {key}: {path}")
+        return 0
+
+    if args.command == "sync-record":
+        sync = SyncRecorder(
+            host=args.host,
+            horizontal_port=args.horizontal_port,
+            vertical_port=args.vertical_port,
+            password=args.password,
+        )
+        if args.action == "start":
+            sync.start_recording_both()
+        else:
+            sync.stop_recording_both()
         return 0
 
     if args.command == "watch":

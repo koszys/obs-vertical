@@ -6,7 +6,12 @@ import json
 from pathlib import Path
 
 from obs_vertical.ffmpeg_engine import build_filter_complex
-from obs_vertical.obs_templates import export_obs_bundle, generate_basic_ini, generate_scene_collection
+from obs_vertical.obs_templates import (
+    export_obs_bundle,
+    generate_basic_ini,
+    generate_scene_collection,
+    install_obs_vertical,
+)
 from obs_vertical.presets import CropRegion, Preset
 
 
@@ -64,3 +69,19 @@ def test_obs_bundle_export(tmp_path: Path) -> None:
     assert bundle["launcher"].exists()
     data = json.loads(bundle["scene_collection"].read_text(encoding="utf-8"))
     assert data["name"] == "TikTok_Vertical"
+
+
+def test_install_obs_vertical(tmp_path: Path) -> None:
+    p = Preset()
+    installed = install_obs_vertical(
+        p,
+        obs_config_dir=tmp_path / "obs-studio",
+        vertical_ws_port=4456,
+        launcher_dir=tmp_path / "bin",
+    )
+    assert installed["profile_ini"].exists()
+    assert installed["scene_collection"].exists()
+    assert installed["launcher"].exists()
+    launcher_text = installed["launcher"].read_text(encoding="utf-8")
+    assert "--websocket_port 4456" in launcher_text
+    assert "--multi" in launcher_text

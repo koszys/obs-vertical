@@ -8,8 +8,8 @@ from pathlib import Path
 from tkinter import filedialog, messagebox
 
 from .ffmpeg_engine import convert_video
-from .obs_templates import export_obs_bundle
-from .obs_watcher import OBSWatcher
+from .obs_templates import export_obs_bundle, install_obs_vertical
+from .obs_watcher import OBSWatcher, SyncRecorder
 from .presets import CropRegion, Preset
 
 
@@ -39,6 +39,7 @@ class _ModernApp:
         self.layout_var = tk.StringVar(value="split_screen")
         self.ws_host = tk.StringVar(value="localhost")
         self.ws_port = tk.StringVar(value="4455")
+        self.ws_vport = tk.StringVar(value="4456")
         self.ws_pass = tk.StringVar(value="")
 
         tabs = ctk.CTkTabview(self.root)
@@ -91,23 +92,35 @@ class _ModernApp:
             font=("Segoe UI", 13, "bold"),
         ).pack(anchor="w", padx=12, pady=(12, 6))
 
+        setup_row = ctk.CTkFrame(parent, fg_color="transparent")
+        setup_row.pack(fill="x", padx=12, pady=(0, 14))
         ctk.CTkButton(
-            parent,
-            text="Generate 1080×1920 OBS Profile + Launcher",
+            setup_row,
+            text="1-Click Install into OBS",
+            command=self._install_obs_vertical,
+        ).pack(side="left", padx=(0, 8))
+        ctk.CTkButton(
+            setup_row,
+            text="Export Bundle...",
             command=self._generate_obs_bundle,
-        ).pack(anchor="w", padx=12, pady=(0, 18))
+        ).pack(side="left")
 
-        ctk.CTkLabel(parent, text="OBS WebSocket Auto-Clipper (v5)").pack(anchor="w", padx=12, pady=(4, 4))
+        ctk.CTkLabel(parent, text="OBS WebSocket Auto-Clipper & Sync Recording (v5)").pack(
+            anchor="w", padx=12, pady=(4, 4)
+        )
         grid = ctk.CTkFrame(parent, fg_color="transparent")
         grid.pack(fill="x", padx=12)
-        ctk.CTkEntry(grid, textvariable=self.ws_host, placeholder_text="Host", width=160).pack(side="left", padx=(0, 6))
-        ctk.CTkEntry(grid, textvariable=self.ws_port, placeholder_text="Port", width=80).pack(side="left", padx=(0, 6))
-        ctk.CTkEntry(grid, textvariable=self.ws_pass, placeholder_text="Password", show="*", width=160).pack(side="left")
+        ctk.CTkEntry(grid, textvariable=self.ws_host, placeholder_text="Host", width=140).pack(side="left", padx=(0, 6))
+        ctk.CTkEntry(grid, textvariable=self.ws_port, placeholder_text="Horiz", width=70).pack(side="left", padx=(0, 6))
+        ctk.CTkEntry(grid, textvariable=self.ws_vport, placeholder_text="Vert", width=70).pack(side="left", padx=(0, 6))
+        ctk.CTkEntry(grid, textvariable=self.ws_pass, placeholder_text="Password", show="*", width=140).pack(side="left")
 
         btn_row = ctk.CTkFrame(parent, fg_color="transparent")
         btn_row.pack(fill="x", padx=12, pady=12)
-        ctk.CTkButton(btn_row, text="Connect & Watch", command=self._toggle_watch).pack(side="left", padx=(0, 8))
-        ctk.CTkButton(btn_row, text="Save Replay Now", command=self._save_replay).pack(side="left")
+        ctk.CTkButton(btn_row, text="Connect & Watch", width=130, command=self._toggle_watch).pack(side="left", padx=(0, 6))
+        ctk.CTkButton(btn_row, text="Save Replay", width=105, command=self._save_replay).pack(side="left", padx=(0, 6))
+        ctk.CTkButton(btn_row, text="● Record Both", width=120, fg_color="#c0392b", hover_color="#962d22", command=self._sync_start).pack(side="left", padx=(0, 6))
+        ctk.CTkButton(btn_row, text="■ Stop Both", width=110, command=self._sync_stop).pack(side="left")
 
         self.log_box = ctk.CTkTextbox(parent, height=180)
         self.log_box.pack(fill="both", expand=True, padx=12, pady=(4, 12))
@@ -158,6 +171,31 @@ class _ModernApp:
                 self.root.after(0, lambda: messagebox.showerror("Error", str(exc)))
 
         threading.Thread(target=_worker, daemon=True).start()
+
+    def _install_obs_vertical(self) -> None:
+        try:
+            vport = int(self.ws_vport.get().strip() or 4456)
+            installed = install_obs_vertical(self.preset, vertical_ws_port=vport)
+            self._log("Installed TikTok_Vertical into OBS Studio:")
+            for k, p in installed.items():
+                self._log(f"  {k}: {p}")
+        except Exception as exc:
+            self._log(f"Install failed: {exc}")
+
+    def _sync_recorder(self) -> SyncRecorder:
+        return SyncRecorder(
+            host=self.ws_host.get().strip(),
+            horizontal_port=int(self.ws_port.get().strip() or 4455),
+            vertical_port=int(self.ws_vport.get().strip() or 4456),
+            password=self.ws_pass.get(),
+            on_log=self._log,
+        )
+
+    def _sync_start(self) -> None:
+        threading.Thread(target=self._sync_recorder().start_recording_both, daemon=True).start()
+
+    def _sync_stop(self) -> None:
+        threading.Thread(target=self._sync_recorder().stop_recording_both, daemon=True).start()
 
     def _generate_obs_bundle(self) -> None:
         dest = filedialog.askdirectory(title="Select folder for OBS Vertical Bundle")
