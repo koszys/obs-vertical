@@ -243,6 +243,26 @@ def install_obs_vertical(
         encoding="utf-8",
     )
 
+    # Pre-enable obs-websocket on the vertical port so Record Vertical works immediately
+    ws_cfg_dir = base / "plugin_config" / "obs-websocket"
+    ws_cfg_dir.mkdir(parents=True, exist_ok=True)
+    ws_cfg_path = ws_cfg_dir / "config.json"
+    if not ws_cfg_path.exists():
+        ws_cfg_path.write_text(
+            json.dumps(
+                {
+                    "alerts_enabled": False,
+                    "auth_required": False,
+                    "first_load": False,
+                    "server_enabled": True,
+                    "server_password": "",
+                    "server_port": vertical_ws_port,
+                },
+                indent=2,
+            ),
+            encoding="utf-8",
+        )
+
     out_launcher_dir = launcher_dir or Path.cwd()
     out_launcher_dir.mkdir(parents=True, exist_ok=True)
     launcher_path = out_launcher_dir / "launch_vertical_obs.bat"
@@ -251,7 +271,7 @@ def install_obs_vertical(
         "echo Launching vertical OBS Studio instance (WebSocket port "
         f"{vertical_ws_port})...\r\n"
         'start "" /d "C:\\Program Files\\obs-studio\\bin\\64bit" "obs64.exe" '
-        '--multi --safe-mode --disable-shutdown-check '
+        '--multi --disable-shutdown-check '
         '--profile "TikTok_Vertical" '
         '--collection "TikTok_Vertical" '
         f'--websocket_port {vertical_ws_port}\r\n',
