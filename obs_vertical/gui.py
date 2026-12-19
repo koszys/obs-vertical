@@ -539,7 +539,12 @@ class _ModernApp:
     def _install_obs_vertical(self) -> None:
         try:
             vport = int(self.ws_vport.get().strip() or 4456)
-            installed = install_obs_vertical(self._build_current_preset(), vertical_ws_port=vport)
+            out_dir = Path(self.output_dir.get().strip()) if self.output_dir.get().strip() else None
+            installed = install_obs_vertical(
+                self._build_current_preset(),
+                vertical_ws_port=vport,
+                rec_path=out_dir,
+            )
             self.launcher_path = installed["launcher"]
             self._log("Installed TikTok_Vertical into OBS Studio:")
             for k, p in installed.items():

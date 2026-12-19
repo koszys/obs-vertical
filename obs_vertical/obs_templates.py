@@ -19,9 +19,10 @@ def _obs_uuid() -> str:
     return str(uuid.uuid4())
 
 
-def generate_basic_ini(preset: Preset) -> str:
+def generate_basic_ini(preset: Preset, rec_path: Path | None = None) -> str:
     """Generate an OBS profile basic.ini configured for 1080x1920 TikTok LIVE."""
     out = preset.output
+    file_path_line = f"FilePath={str(rec_path).replace(chr(92), '/')}\n" if rec_path else ""
     return f"""[General]
 Name=TikTok_Vertical
 
@@ -42,7 +43,7 @@ Mode=Simple
 FilenameFormatting=%CCYY-%MM-%DD %hh-%mm-%ss-vertical
 
 [SimpleOutput]
-VBitrate=4500
+{file_path_line}VBitrate=4500
 ABitrate=160
 StreamEncoder=nvenc
 UseAdvanced=false
@@ -224,6 +225,7 @@ def install_obs_vertical(
     obs_config_dir: Path | None = None,
     vertical_ws_port: int = 4456,
     launcher_dir: Path | None = None,
+    rec_path: Path | None = None,
 ) -> dict[str, Path]:
     """Auto-install TikTok_Vertical profile & scene collection directly into OBS."""
     base = obs_config_dir or get_obs_appdata_dir()
@@ -233,7 +235,7 @@ def install_obs_vertical(
     scenes_dir.mkdir(parents=True, exist_ok=True)
 
     ini_path = profile_dir / "basic.ini"
-    ini_path.write_text(generate_basic_ini(preset), encoding="utf-8")
+    ini_path.write_text(generate_basic_ini(preset, rec_path=rec_path), encoding="utf-8")
 
     scene_path = scenes_dir / "TikTok_Vertical.json"
     scene_path.write_text(
