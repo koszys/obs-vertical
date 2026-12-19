@@ -43,6 +43,7 @@ class _ModernApp:
 
         self.preset = Preset()
         self.watcher: OBSWatcher | None = None
+        self.is_recording_vertical = False
         self.launcher_path = Path.cwd() / "launch_vertical_obs.bat"
         self.config_path = Path.cwd() / "config.local.json"
 
@@ -133,38 +134,33 @@ class _ModernApp:
         ).pack(anchor="w", padx=14, pady=(12, 6))
         l_row1 = ctk.CTkFrame(live_card, fg_color="transparent")
         l_row1.pack(fill="x", padx=14, pady=(0, 8))
-        ctk.CTkButton(
+        self.qs_rec_btn = ctk.CTkButton(
             l_row1,
-            text="● Record Both (Horiz + Vert)",
+            text="● Record Vertical",
             height=44,
             fg_color="#c0392b",
             hover_color="#962d22",
             font=("Segoe UI", 13, "bold"),
-            command=self._sync_start,
-        ).pack(side="left", fill="x", expand=True, padx=(0, 8))
-        ctk.CTkButton(
+            command=self._toggle_vertical_record,
+        )
+        self.qs_rec_btn.pack(side="left", fill="x", expand=True, padx=(0, 8))
+        self.qs_watch_btn = ctk.CTkButton(
             l_row1,
-            text="■ Stop Both",
+            text="Connect & Auto-Clip Watch",
             height=44,
-            fg_color="#555555",
             font=("Segoe UI", 13, "bold"),
-            command=self._sync_stop,
-        ).pack(side="right", fill="x", expand=True, padx=(8, 0))
+            command=self._toggle_watch,
+        )
+        self.qs_watch_btn.pack(side="right", fill="x", expand=True, padx=(8, 0))
 
         l_row2 = ctk.CTkFrame(live_card, fg_color="transparent")
         l_row2.pack(fill="x", padx=14, pady=(0, 14))
         ctk.CTkButton(
             l_row2,
-            text="Connect & Auto-Clip Watch",
-            height=38,
-            command=self._toggle_watch,
-        ).pack(side="left", fill="x", expand=True, padx=(0, 8))
-        ctk.CTkButton(
-            l_row2,
             text="Save Replay Now",
             height=38,
             command=self._save_replay,
-        ).pack(side="right", fill="x", expand=True, padx=(8, 0))
+        ).pack(fill="x", expand=True)
 
         clip_card = ctk.CTkFrame(parent)
         clip_card.pack(fill="x", padx=12, pady=8)
@@ -314,11 +310,18 @@ class _ModernApp:
 
         btn_row = ctk.CTkFrame(ws, fg_color="transparent")
         btn_row.pack(fill="x", padx=14, pady=12)
-        self.watch_btn = ctk.CTkButton(btn_row, text="Connect & Watch", width=140, command=self._toggle_watch)
-        self.watch_btn.pack(side="left", padx=(0, 6))
-        ctk.CTkButton(btn_row, text="Save Replay", width=105, command=self._save_replay).pack(side="left", padx=(0, 6))
-        ctk.CTkButton(btn_row, text="● Record Both", width=120, fg_color="#c0392b", hover_color="#962d22", command=self._sync_start).pack(side="left", padx=(0, 6))
-        ctk.CTkButton(btn_row, text="■ Stop Both", width=110, fg_color="#555555", command=self._sync_stop).pack(side="left")
+        self.watch_btn = ctk.CTkButton(btn_row, text="Connect & Watch", width=150, command=self._toggle_watch)
+        self.watch_btn.pack(side="left", padx=(0, 8))
+        ctk.CTkButton(btn_row, text="Save Replay", width=120, command=self._save_replay).pack(side="left", padx=(0, 8))
+        self.obs_rec_btn = ctk.CTkButton(
+            btn_row,
+            text="● Record Vertical",
+            width=150,
+            fg_color="#c0392b",
+            hover_color="#962d22",
+            command=self._toggle_vertical_record,
+        )
+        self.obs_rec_btn.pack(side="left")
 
         log_frame = ctk.CTkFrame(parent)
         log_frame.pack(fill="both", expand=True, padx=10, pady=(6, 10))
@@ -470,10 +473,21 @@ class _ModernApp:
     def _set_conn_badge(self, connected: bool) -> None:
         if connected:
             self.conn_badge.configure(text="● Connected", text_color="#2ecc71")
-            self.watch_btn.configure(text="Disconnect")
+            self.watch_btn.configure(text="Disconnect", fg_color="#555555")
+            self.qs_watch_btn.configure(text="Disconnect Auto-Clip Watch", fg_color="#555555")
         else:
             self.conn_badge.configure(text="● Disconnected", text_color="#95a5a6")
-            self.watch_btn.configure(text="Connect & Watch")
+            self.watch_btn.configure(text="Connect & Watch", fg_color="#1f6aa5")
+            self.qs_watch_btn.configure(text="Connect & Auto-Clip Watch", fg_color="#1f6aa5")
+
+    def _set_rec_buttons(self, recording: bool) -> None:
+        self.is_recording_vertical = recording
+        if recording:
+            self.qs_rec_btn.configure(text="■ Stop Vertical", fg_color="#555555", hover_color="#444444")
+            self.obs_rec_btn.configure(text="■ Stop Vertical", fg_color="#555555", hover_color="#444444")
+        else:
+            self.qs_rec_btn.configure(text="● Record Vertical", fg_color="#c0392b", hover_color="#962d22")
+            self.obs_rec_btn.configure(text="● Record Vertical", fg_color="#c0392b", hover_color="#962d22")
 
     def _start_convert(self) -> None:
         src = Path(self.input_path.get().strip())
@@ -570,11 +584,20 @@ class _ModernApp:
             on_log=self._log,
         )
 
-    def _sync_start(self) -> None:
-        threading.Thread(target=self._sync_recorder().start_recording_both, daemon=True).start()
-
-    def _sync_stop(self) -> None:
-        threading.Thread(target=self._sync_recorder().stop_recording_both, daemon=True).start()
+    def _toggle_vertical_record(self) -> None:
+        rec = self._sync_recorder()
+        if not self.is_recording_vertical:
+            def _start() -> None:
+                ok = rec.start_recording_vertical()
+                if ok:
+                    self.root.after(0, lambda: self._set_rec_buttons(True))
+            threading.Thread(target=_start, daemon=True).start()
+        else:
+            def _stop() -> None:
+                ok = rec.stop_recording_vertical()
+                if ok:
+                    self.root.after(0, lambda: self._set_rec_buttons(False))
+            threading.Thread(target=_stop, daemon=True).start()
 
     def _generate_obs_bundle(self) -> None:
         dest = filedialog.askdirectory(title="Select folder for OBS Vertical Bundle")

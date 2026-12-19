@@ -115,6 +115,30 @@ class SyncRecorder:
 
         return obs.ReqClient(host=self.host, port=port, password=self.password)
 
+    def start_recording_vertical(self) -> bool:
+        """Start recording on the vertical OBS instance only."""
+        try:
+            client = self._connect(self.vertical_port)
+            client.start_record()
+            client.disconnect()
+            self.on_log(f"[Vertical:{self.vertical_port}] Started recording.")
+            return True
+        except Exception as exc:
+            self.on_log(f"[Vertical:{self.vertical_port}] Failed to start recording: {exc}")
+            return False
+
+    def stop_recording_vertical(self) -> bool:
+        """Stop recording on the vertical OBS instance only."""
+        try:
+            client = self._connect(self.vertical_port)
+            client.stop_record()
+            client.disconnect()
+            self.on_log(f"[Vertical:{self.vertical_port}] Stopped recording.")
+            return True
+        except Exception as exc:
+            self.on_log(f"[Vertical:{self.vertical_port}] Failed to stop recording: {exc}")
+            return False
+
     def start_recording_both(self) -> None:
         """Start recording on both horizontal and vertical OBS instances."""
         for label, port in (
