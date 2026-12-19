@@ -200,7 +200,7 @@ def export_obs_bundle(output_dir: Path, preset: Preset) -> dict[str, Path]:
         '@echo off\r\n'
         'echo Launching second OBS Studio instance for vertical TikTok LIVE...\r\n'
         'start "" /d "C:\\Program Files\\obs-studio\\bin\\64bit" "obs64.exe" '
-        '--multi --profile "TikTok_Vertical" --collection "TikTok_Vertical"\r\n',
+        '--multi --safe-mode --profile "TikTok_Vertical" --collection "TikTok_Vertical"\r\n',
         encoding="utf-8",
     )
 
@@ -249,7 +249,7 @@ def install_obs_vertical(
         "echo Launching vertical OBS Studio instance (WebSocket port "
         f"{vertical_ws_port})...\r\n"
         'start "" /d "C:\\Program Files\\obs-studio\\bin\\64bit" "obs64.exe" '
-        '--multi --disable-shutdown-check '
+        '--multi --safe-mode --disable-shutdown-check '
         '--profile "TikTok_Vertical" '
         '--collection "TikTok_Vertical" '
         f'--websocket_port {vertical_ws_port}\r\n',
