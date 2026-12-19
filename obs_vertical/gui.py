@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import shutil
 import subprocess
 import threading
@@ -38,6 +39,7 @@ class _ModernApp:
         self.preset = Preset()
         self.watcher: OBSWatcher | None = None
         self.launcher_path = Path.cwd() / "launch_vertical_obs.bat"
+        self.config_path = Path.cwd() / "config.local.json"
 
         # Shared state
         self.input_path = tk.StringVar()
@@ -56,6 +58,9 @@ class _ModernApp:
         self.ws_port = tk.StringVar(value="4455")
         self.ws_vport = tk.StringVar(value="4456")
         self.ws_pass = tk.StringVar(value="")
+
+        self._load_settings()
+        self.root.protocol("WM_DELETE_WINDOW", self._on_close)
 
         # Header
         header = ctk.CTkFrame(self.root, corner_radius=0, height=48)
@@ -255,6 +260,55 @@ class _ModernApp:
             "4. Use '● Record Both' / '■ Stop Both' to record horizontal and vertical together."
         )
         ctk.CTkLabel(guide, text=steps, justify="left").pack(anchor="w", padx=14, pady=(0, 14))
+
+    # ------------------------------------------------------------------
+    # Settings persistence (config.local.json - gitignored)
+    # ------------------------------------------------------------------
+    def _load_settings(self) -> None:
+        if not self.config_path.exists():
+            return
+        try:
+            data = json.loads(self.config_path.read_text(encoding="utf-8"))
+            self.input_path.set(data.get("input_path", self.input_path.get()))
+            self.output_dir.set(data.get("output_dir", self.output_dir.get()))
+            self.layout_var.set(data.get("layout", self.layout_var.get()))
+            self.preset_name.set(data.get("preset_name", self.preset_name.get()))
+            self.cam_height_pct.set(float(data.get("cam_height_pct", self.cam_height_pct.get())))
+            self.divider_height.set(int(data.get("divider_height", self.divider_height.get())))
+            self.blur_sigma.set(int(data.get("blur_sigma", self.blur_sigma.get())))
+            self.fg_zoom.set(float(data.get("fg_zoom", self.fg_zoom.get())))
+            self.ws_host.set(data.get("ws_host", self.ws_host.get()))
+            self.ws_port.set(str(data.get("ws_port", self.ws_port.get())))
+            self.ws_vport.set(str(data.get("ws_vport", self.ws_vport.get())))
+            self.ws_pass.set(data.get("ws_pass", self.ws_pass.get()))
+        except Exception:
+            pass
+
+    def _save_settings(self) -> None:
+        try:
+            data = {
+                "input_path": self.input_path.get(),
+                "output_dir": self.output_dir.get(),
+                "layout": self.layout_var.get(),
+                "preset_name": self.preset_name.get(),
+                "cam_height_pct": float(self.cam_height_pct.get()),
+                "divider_height": int(self.divider_height.get()),
+                "blur_sigma": int(self.blur_sigma.get()),
+                "fg_zoom": float(self.fg_zoom.get()),
+                "ws_host": self.ws_host.get(),
+                "ws_port": self.ws_port.get(),
+                "ws_vport": self.ws_vport.get(),
+                "ws_pass": self.ws_pass.get(),
+            }
+            self.config_path.write_text(json.dumps(data, indent=2), encoding="utf-8")
+        except Exception:
+            pass
+
+    def _on_close(self) -> None:
+        self._save_settings()
+        if self.watcher is not None:
+            self.watcher.stop()
+        self.root.destroy()
 
     # ------------------------------------------------------------------
     # Actions
